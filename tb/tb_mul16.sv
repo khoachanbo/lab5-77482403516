@@ -46,13 +46,7 @@ module tb_mul16;
         repeat (k) @(posedge clk);
         if (k > 0) #1;
     endtask
-
-    // ---------- Backpressure ----------
-    initial resp_ready = 1'b1;   // TODO (buoc 3): thay bang resp_ready ngau nhien
-logic           prev_req_valid, prev_req_ready;
-    logic [W-1:0]   prev_a, prev_b;
-    logic           prev_resp_valid, prev_resp_ready;
-    logic [2*W-1:0] prev_p;
+// ---------- Backpressure ----------
     always @(posedge clk) begin
         if (rst) begin
             resp_ready <= 1'b1;
@@ -61,14 +55,56 @@ logic           prev_req_valid, prev_req_ready;
             resp_ready <= ($urandom % 2 == 0);
         end
     end
+
     // ---------- Scoreboard, kiem tra giao thuc, do phu ----------
     logic [2*W-1:0] exp_q [0:MAXQ-1];   // hang doi vong: ket qua mong doi
     int             wr = 0, rd = 0;     // vi tri ghi, vi tri doc
 
+    logic           prev_req_valid, prev_req_ready;
+    logic [W-1:0]   prev_a, prev_b;
+    logic           prev_resp_valid, prev_resp_ready;
+    logic [2*W-1:0] prev_p;
+
+    int cnt_req_hs  = 0;
+    int cnt_resp_hs = 0;
+    int cnt_backp   = 0;
+    int cnt_zero    = 0;
+    int cnt_max     = 0;
+
     always @(posedge clk) begin
         if (rst) begin
-            wr = 0;
-            rd = 0;
+            wr              = 0;
+            rd              = 0;
+            prev_req_valid  = 1'b0;
+            prev_req_ready  = 1'b0;
+            prev_a          = '0;
+            prev_b          = '0;
+            prev_resp_valid = 1'b0;
+            prev_resp_ready = 1'b0;
+            prev_p          = '0;
+        end else begin
+            if (req_valid && req_ready) begin
+                exp_q[wr] = {{W{1'b0}}, a} * {{W{1'b0}}, b};
+                wr = (wr + 1) % MAXQ;
+
+                cnt_req_hs = cnt_req_hs + 1;
+                if ((a == '0) || (b == '0)) cnt_zero = cnt_zero + 1;
+                if ((&a) || (&b))           cnt_max  = cnt_max + 1;
+            end
+            if (resp_valid && resp_ready) begin
+                if (p !== exp_q[rd]) begin
+                    errors = errors + 1;
+                    $display("LOI [%0t]: p=%0d (0x%08h), mong doi=%0d (0x%08h)",
+                             $time, p, p, exp_q[rd], exp_q[rd]);
+                end
+                rd          = (rd + 1) % MAXQ;
+                n_nhan      = n_nhan + 1;
+                cnt_resp_hs = cnt_resp_hs + 1;
+            end
+            if (resp_valid && !resp_ready) begin
+                cnt_backp = cnt_backp + 1;
+            end
+
             // A1: req_valid=1 nhung chua handshake (!req_ready) -> giu nguyen req_valid, a, b
             if (prev_req_valid && !prev_req_ready) begin
                 if (!req_valid || (a !== prev_a) || (b !== prev_b)) begin
@@ -80,8 +116,9 @@ logic           prev_req_valid, prev_req_ready;
             // A2: resp_valid=1 nhung chua nhan (!resp_ready) -> giu nguyen resp_valid va p
             if (prev_resp_valid && !prev_resp_ready) begin
                 if (!resp_valid || (p !== prev_p)) begin
-                    errors = errors + 1;
-                    $display("LOI A2 [%0t]: doi resp_valid/p khi !resp_ready", $time);
+                errors = errors + 1;
+                $display("LOI A2 [%0t]: doi resp_valid/p khi !resp_ready", $time);
+            end
                 end
             end
 
@@ -97,26 +134,15 @@ logic           prev_req_valid, prev_req_ready;
                 errors = errors + 1;
                 $display("LOI A4 [%0t]: ket qua p co gia tri X/Z", $time);
             end
-        end else begin
-            if (req_valid && req_ready) begin
-                exp_q[wr] = {{W{1'b0}}, a} * {{W{1'b0}}, b};
-                wr = (wr + 1) % MAXQ;
-            end
-            if (resp_valid && resp_ready) begin
-                if (p !== exp_q[rd]) begin
-                    errors = errors + 1;
-                    $display("LOI [%0t]: p=%0d (0x%08h), mong doi=%0d (0x%08h)",
-                             $time, p, p, exp_q[rd], exp_q[rd]);
-                end
-                rd     = (rd + 1) % MAXQ;
-                n_nhan = n_nhan + 1;
-            end
-        end
-    end
-    // TODO (buoc 4): kiem tra giao thuc A1-A4 (trong cung khoi always)
-    // TODO (buoc 5): dem do phu (trong cung khoi always)
 
-    // ---------- Chuong trinh chinh ----------
+            prev_req_valid  = req_valid;
+            prev_req_ready  = req_ready;
+            prev_a          = a;
+            prev_b          = b;
+            prev_resp_valid = resp_valid;
+            prev_resp_ready = resp_ready;
+            prev_p          = p;
+        end
     int t;
     initial begin
         $dumpfile("sim/dump.vcd");
@@ -149,7 +175,18 @@ logic           prev_req_valid, prev_req_ready;
         end
 
         // TODO (buoc 5): in do phu va bao loi neu thieu
-
+      $display("DO PHU: req_hs=%0d, resp_hs=%0d, backpressure=%0d, zero_op=%0d, max_op=%0d",
+                 cnt_req_hs, cnt_resp_hs, cnt_backp,
+                 cnt_zero, cnt_max);
+        if (cnt_backp == 0) begin
+            errors = errors + 1;
+            $display("LOI: chua co mau backpressure (resp_valid && !resp_ready)");
+        end
+        if (cnt_zero == 0 || cnt_max == 0) begin
+            errors = errors + 1;
+            $display("LOI: thieu mau goc (zero_op=%0d, max_op=%0d)",
+                     cnt_zero, cnt_max);
+        end
         if (n_gui != N + 8) begin
             errors = errors + 1;
             $display("LOI: driver moi gui %0d/%0d yeu cau", n_gui, N + 8);
