@@ -31,6 +31,15 @@ module tb_mul16;
     // ---------- Driver ----------
     // Dat a, b, req_valid = 1 roi giu nguyen den canh len co req_ready = 1.
     task automatic gui(input logic [W-1:0] x, input logic [W-1:0] y);
+        a       =x;
+        b       =y;
+        req_valid = 1'b1;
+        do begin
+            @(posedge clk);
+        end while (!req_ready);
+        #1;
+        req_valid = 1'b0;
+        n_gui     = n_gui + 1;
         // TODO (buoc 2)
     endtask
 
@@ -46,7 +55,26 @@ module tb_mul16;
     logic [2*W-1:0] exp_q [0:MAXQ-1];   // hang doi vong: ket qua mong doi
     int             wr = 0, rd = 0;     // vi tri ghi, vi tri doc
 
-    // TODO (buoc 2): khoi always @(posedge clk) - nhan yeu cau, nhan ket qua, so sanh
+    always @(posedge clk) begin
+        if (rst) begin
+            wr = 0;
+            rd = 0;
+        end else begin
+            if (req_valid && req_ready) begin
+                exp_q[wr] = {{W{1'b0}}, a} * {{W{1'b0}}, b};
+                wr = (wr + 1) % MAXQ;
+            end
+            if (resp_valid && resp_ready) begin
+                if (p !== exp_q[rd]) begin
+                    errors = errors + 1;
+                    $display("LOI [%0t]: p=%0d (0x%08h), mong doi=%0d (0x%08h)",
+                             $time, p, p, exp_q[rd], exp_q[rd]);
+                end
+                rd     = (rd + 1) % MAXQ;
+                n_nhan = n_nhan + 1;
+            end
+        end
+    end
     // TODO (buoc 4): kiem tra giao thuc A1-A4 (trong cung khoi always)
     // TODO (buoc 5): dem do phu (trong cung khoi always)
 
