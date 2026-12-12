@@ -40,7 +40,6 @@ module tb_mul16;
         #1;
         req_valid = 1'b0;
         n_gui     = n_gui + 1;
-        // TODO (buoc 2)
     endtask
 
     task automatic nghi(input int k);
@@ -50,7 +49,14 @@ module tb_mul16;
 
     // ---------- Backpressure ----------
     initial resp_ready = 1'b1;   // TODO (buoc 3): thay bang resp_ready ngau nhien
-
+always @(posedge clk) begin
+        if (rst) begin
+            resp_ready <= 1'b1;
+        end else begin
+            #1;
+            resp_ready <= ($urandom % 2 == 0);
+        end
+    end
     // ---------- Scoreboard, kiem tra giao thuc, do phu ----------
     logic [2*W-1:0] exp_q [0:MAXQ-1];   // hang doi vong: ket qua mong doi
     int             wr = 0, rd = 0;     // vi tri ghi, vi tri doc
