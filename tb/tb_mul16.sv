@@ -49,7 +49,11 @@ module tb_mul16;
 
     // ---------- Backpressure ----------
     initial resp_ready = 1'b1;   // TODO (buoc 3): thay bang resp_ready ngau nhien
-always @(posedge clk) begin
+logic           prev_req_valid, prev_req_ready;
+    logic [W-1:0]   prev_a, prev_b;
+    logic           prev_resp_valid, prev_resp_ready;
+    logic [2*W-1:0] prev_p;
+    always @(posedge clk) begin
         if (rst) begin
             resp_ready <= 1'b1;
         end else begin
@@ -65,6 +69,34 @@ always @(posedge clk) begin
         if (rst) begin
             wr = 0;
             rd = 0;
+            // A1: req_valid=1 nhung chua handshake (!req_ready) -> giu nguyen req_valid, a, b
+            if (prev_req_valid && !prev_req_ready) begin
+                if (!req_valid || (a !== prev_a) || (b !== prev_b)) begin
+                    errors = errors + 1;
+                    $display("LOI A1 [%0t]: doi tin hieu req/a/b khi !req_ready", $time);
+                end
+            end
+
+            // A2: resp_valid=1 nhung chua nhan (!resp_ready) -> giu nguyen resp_valid va p
+            if (prev_resp_valid && !prev_resp_ready) begin
+                if (!resp_valid || (p !== prev_p)) begin
+                    errors = errors + 1;
+                    $display("LOI A2 [%0t]: doi resp_valid/p khi !resp_ready", $time);
+                end
+            end
+
+            // A3: tin hieu dieu khien khong duoc la X/Z sau reset
+            if ($isunknown(req_valid) || $isunknown(req_ready) ||
+                $isunknown(resp_valid) || $isunknown(resp_ready)) begin
+                errors = errors + 1;
+                $display("LOI A3 [%0t]: tin hieu valid/ready co gia tri X/Z", $time);
+            end
+
+            // A4: khi handshake resp (resp_valid && resp_ready), p khong duoc la X/Z
+            if (resp_valid && resp_ready && $isunknown(p)) begin
+                errors = errors + 1;
+                $display("LOI A4 [%0t]: ket qua p co gia tri X/Z", $time);
+            end
         end else begin
             if (req_valid && req_ready) begin
                 exp_q[wr] = {{W{1'b0}}, a} * {{W{1'b0}}, b};
@@ -128,6 +160,13 @@ always @(posedge clk) begin
         end
         if (errors == 0) $display("PASS: tb_mul16 %0d/%0d phep nhan dung", n_nhan, n_gui);
         else             $display("FAIL: tb_mul16 co %0d loi", errors);
+        prev_req_valid  = req_valid;
+            prev_req_ready  = req_ready;
+            prev_a          = a;
+            prev_b          = b;
+            prev_resp_valid = resp_valid;
+            prev_resp_ready = resp_ready;
+            prev_p          = p;
         $finish;
     end
 
