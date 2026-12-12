@@ -11,7 +11,7 @@ A ?= 13
 B ?= 11
 W ?= 4
 
-.PHONY: help lint sim sim-icarus wave trace logs count clean
+.PHONY: help lint sim sim-icarus wave trace logs count clean bug
 
 help:
 	@echo "make lint        kiem tra RTL bang Verilator"
@@ -21,7 +21,8 @@ help:
 	@echo "make trace       bang tung chu ky cua mo hinh (A=$(A) B=$(B) W=$(W))"
 	@echo "make logs        tong hop ket qua logs/ bang Tcl"
 	@echo "make count       dem so dong cac file .sv"
-	@echo "make clean       xoa thu muc sim"
+	@echo "make bug N=<1..5> mo phong voi ban RTL loi so N"
+		@echo "make clean       xoa thu muc sim"
 
 lint:
 	verilator --lint-only -Wall -Wno-fatal --top-module $(TOP) $(RTL)
@@ -52,3 +53,8 @@ count:
 
 clean:
 	rm -rf sim
+N ?=1
+bug:
+	@mkdir -p sim
+	verilator --binary --timing --trace -Wno-fatal -j 0 --top-module $(TB_TOP) -Mdir sim/obj_bug$(N)_$(TB_TOP) rtl_loi/mul16_l$(N).sv $(TB)
+	./sim/obj_bug$(N)_$(TB_TOP)/V$(TB_TOP)
